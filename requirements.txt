@@ -1,4 +1,15 @@
-fastapi>=0.100.0
-uvicorn[standard]>=0.23.0
-python-multipart>=0.0.6
-pydantic>=2.0.0
+# --- Web API ---
+fastapi>=0.110.0,<1.0.0
+uvicorn[standard]>=0.27.0,<1.0.0
+python-multipart>=0.0.9
+pydantic>=2.5.0,<3.0.0
+
+# --- Vision / ML (BLIP + PyTorch) ---
+torch>=2.1.0
+torchvision>=0.16.0
+transformers>=4.38.0
+Pillow>=10.0.0
+opencv-python-headless>=4.8.0
+
+# --- Shared numerics (used by torch / transformers) ---
+numpy>=1.24.0,<3.0.0

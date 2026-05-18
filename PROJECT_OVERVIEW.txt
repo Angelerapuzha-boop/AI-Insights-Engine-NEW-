@@ -1,0 +1,313 @@
+================================================================================
+TITLE GENERATOR AI - PROJECT OVERVIEW
+Internship Project Documentation (for guide, classmates, and viva)
+================================================================================
+
+WHAT THIS PROJECT DOES (ONE SENTENCE)
+-------------------------------------
+You point the app at a folder of photos and videos; it "looks" at them with AI,
+figures out what they are about, and suggests 3 catchy album-style titles
+(e.g. for a photo album, social post, or trip folder)—optionally in a Gen Z,
+Gen Alpha, Millennial, or Standard tone.
+
+
+THE STORY YOU CAN TELL THE EXTERNAL GUIDE (SIMPLE SCRIPT)
+-----------------------------------------------------------
+"We built a backend web service called Title Generator AI. A user gives us a
+folder path on the computer that contains images or videos. Our system scans
+that folder, runs each image (or key frames from each video) through a vision
+AI model that writes short English descriptions—like 'a person riding a bike
+on a mountain trail.'
+
+From those descriptions we find the main theme (the most common meaningful
+words, ignoring words like 'person' or 'wearing'). Then we generate three
+title suggestions using templates—for example poetic titles for 'Standard,' or
+'pov: lost in the ...' style for Gen Z.
+
+The API returns a unique request ID, three titles each with a confidence score,
+and a short summary of how many files were analyzed and what the AI noticed.
+
+We used Python, FastAPI for the REST API, BLIP (from Hugging Face) for image
+understanding, PyTorch to run the model, OpenCV to pull frames from videos, and
+Pillow for images. The app is version v2.0 because we added theme/audience
+support (Gen Z, Millennial, etc.)."
+
+
+HOW IT WORKS STEP BY STEP (PIPELINE)
+------------------------------------
+Step 1: Client calls POST /v1/analyze with folder_path and optional theme
+        (File: app/api/routes.py)
+
+Step 2: App checks the folder exists and lists supported files
+        (.jpg, .png, .mp4, etc.)
+        (File: app/api/routes.py)
+
+Step 3: Images: open and caption once.
+        Videos: OpenCV extracts evenly spaced keyframes (more frames for
+        longer videos, up to 30)
+        (File: app/services/media_processor.py)
+
+Step 4: BLIP (Salesforce model) generates a short caption per image/frame
+        on CPU or Apple MPS GPU
+        (File: app/services/media_processor.py)
+
+Step 5: Theme extraction: count important words across captions, pick top
+        2-word theme (e.g. "Mountain Bike")
+        (File: app/services/title_generator.py)
+
+Step 6: Title generation: pick 3 shuffled templates based on theme choice
+        (Gen Z / Gen Alpha / Millennial / Standard)
+        (File: app/services/title_generator.py)
+
+Step 7: Response: request_id, 3 Title objects, summary string
+        (Files: app/models/response_models.py, app/api/routes.py)
+
+Health check: GET /health returns {"status": "healthy"}
+(useful if you deploy behind Kubernetes or CI later)
+
+Example request body (conceptual):
+{
+  "folder_path": "/path/to/photo",
+  "theme": "genz",
+  "user_id": "optional",
+  "metadata": "optional"
+}
+
+Sample folders in the repo: photo/ and roses/ hold test images you can point
+the API at during a demo.
+
+
+================================================================================
+TECHNOLOGIES, TOOLS, AND SOFTWARE USED
+================================================================================
+
+Category          | Technology              | Role in this project
+------------------|-------------------------|----------------------------------
+Language          | Python 3                | Entire backend
+Web framework     | FastAPI                 | REST API, validation, async endpoint
+Server            | Uvicorn                 | Runs the ASGI app
+Data validation   | Pydantic v2             | Request/response models
+Deep learning     | PyTorch                 | Runs vision model; MPS on Mac or CPU
+Vision model      | Hugging Face Transformers + BLIP | Image captions
+                  | (Salesforce/blip-image-captioning-base)
+Image I/O         | Pillow (PIL)            | Load and convert images
+Video processing  | OpenCV (cv2)            | Read videos, sample keyframes
+Standard library  | pathlib, uuid, re,      | Paths, IDs, text processing
+                  | collections.Counter, random
+Version control   | Git                     | Project history
+Environment       | Python venv             | Isolated dependencies
+
+NOTE: requirements.txt currently lists only FastAPI-related packages. Running
+the vision layer also needs torch, transformers, pillow, and opencv-python
+installed in the venv—they are used in code but not all listed in
+requirements.txt yet. Fix this when onboarding classmates.
+
+
+================================================================================
+WORK CARRIED OUT DURING THE INTERNSHIP
+================================================================================
+
+1. Problem definition
+   Help users name photo/video collections automatically instead of typing
+   titles manually.
+
+2. API design
+   Designed a REST endpoint POST /v1/analyze with structured JSON input/output.
+
+3. Media ingestion
+   Support for common image and video formats; skip hidden files (names
+   starting with ".").
+
+4. Computer vision integration
+   Integrated BLIP locally so captions run on your machine (no paid cloud
+   API required for the demo).
+
+5. Video support
+   Smart keyframe extraction: short clips get ~5 frames; longer videos sample
+   more frames (capped at 30).
+
+6. Title intelligence (v2)
+   Rule-based "aesthetic" title generator with audience themes (Gen Z, Gen
+   Alpha, Millennial, Standard).
+
+7. Response contract
+   Standardized API response with request_id, ranked titles, and
+   human-readable summary.
+
+8. Operational hook
+   Health endpoint for future deployment/monitoring.
+
+9. Test assets
+   Sample media in photo/ and roses/ for demonstrations.
+
+PLANNED / STARTED BUT NOT FULLY WIRED YET:
+- context_aggregator.py — placeholder for richer context (location, mood,
+  objects); NOT called from the main flow today.
+- ranking_engine.py — weighted confidence formula exists; the live API uses
+  a simple fixed decay (0.95, 0.90, 0.85) per title rank instead.
+
+
+================================================================================
+METHODOLOGY AND IMPLEMENTATION DETAILS
+================================================================================
+
+APPROACH: Classic two-stage AI pipeline
+  1. Perception (vision) — Convert pixels to text captions (BLIP).
+  2. Generation (language) — Convert captions to album theme to styled titles
+     (template + keyword logic, not a second large LLM API in current code).
+
+THEME EXTRACTION METHODOLOGY
+  - Lowercase captions, strip punctuation.
+  - Remove stop words (generic words like "person," "wearing," colors, etc.).
+  - Keep words longer than 3 letters.
+  - Use word frequency (Counter) to find the dominant theme; prefer two-word
+    phrases if they appear together in a caption.
+
+TITLE GENERATION METHODOLOGY
+  - Normalize theme (title case, drop leading "A/An/The").
+  - Pick a template list based on theme parameter (genz, alpha, millennial,
+    or default).
+  - Randomize adjectives and time-of-day for variety.
+  - Return 3 unique shuffled templates after light cleanup (fix duplicate
+    "The The").
+
+VIDEO METHODOLOGY
+  - Read FPS and frame count, estimate duration.
+  - Choose number of frames by duration buckets (<=10s, <=2min, longer).
+  - Space frame indices evenly; force last sample near end of video.
+  - Each frame goes through the same BLIP captioning as a still image.
+
+ARCHITECTURE STYLE
+  - Layered backend: api -> services -> models
+  - Async route handler (async def analyze_folder) though heavy work is mostly
+    synchronous ML inside process_media.
+
+
+================================================================================
+RESULTS, OUTCOMES, AND LEARNING EXPERIENCE
+================================================================================
+
+OUTCOMES YOU CAN CLAIM TODAY
+  - Working end-to-end prototype: folder in -> structured JSON with 3 titles out.
+  - Multimodal input: both images and videos in one API call.
+  - Personalization knob: theme changes voice of titles (generational styles).
+  - Local AI inference experience with BLIP and PyTorch (MPS/CPU).
+
+LEARNING EXPERIENCE (GOOD TALKING POINTS)
+  - How to structure a FastAPI project (routers, models, services).
+  - How image captioning models work in practice (load once at startup,
+    caption per image).
+  - Video + vision challenges (you cannot send whole videos to BLIP—you
+    sample frames).
+  - NLP without a giant LLM: keyword frequency + templates can produce usable
+    titles quickly and cheaply.
+  - API design: request IDs, confidence scores, error handling (400 bad folder,
+    500 processing errors).
+  - Gap analysis: unused modules (context_aggregator, ranking_engine) and
+    incomplete requirements.txt—shows engineering awareness if you mention them.
+
+DEMO RESULT (WHAT THE GUIDE MIGHT SEE)
+  - Point API at photo/ with mountain-bike images -> captions mention bikes/trails
+    -> titles themed around "Mountain" / "Bike" with Gen Z or Standard phrasing.
+  - Summary line like: "Analyzed N files. AI detected: ..." listing unique
+    caption snippets.
+
+
+================================================================================
+CONCLUSION AND FUTURE SCOPE
+================================================================================
+
+CONCLUSION (SHORT)
+This internship project delivers an AI-powered title suggestion backend for
+media folders, combining computer vision (BLIP) and rule-based creative title
+generation behind a clean REST API. It is a solid v2 prototype with
+audience-aware titles and video support.
+
+FUTURE SCOPE (WHAT CLASSMATES CAN BUILD NEXT)
+
+  Frontend
+    Web or mobile UI: upload folder / pick album -> show 3 titles with copy button
+
+  Real LLM layer
+    Replace or augment templates with OpenAI/Ollama for more natural titles
+
+  Wire unused modules
+    Use context_aggregator for location/mood; use ranking_engine for real confidence
+
+  Object/scene detection
+    YOLO or CLIP tags to fill objects/scenes in media_processor return value
+
+  Batch and cloud
+    S3 folder URLs, background jobs, progress webhooks
+
+  Auth and multi-user
+    Use user_id; per-user history of generated titles
+
+  Deployment
+    Docker + Kubernetes (health endpoint already there); CI/CD
+
+  Quality
+    Unit tests, integration tests, complete requirements.txt, README with curl examples
+
+  Languages
+    Hindi/regional caption models or bilingual titles
+
+  Ranking UX
+    Let user vote; retrain or tune templates from feedback
+
+
+================================================================================
+QUICK REFERENCE FOR CLASSMATES
+================================================================================
+
+RUN (TYPICAL):
+  cd "/path/to/Title Generator INTERNSHIP MVJ PROJECT"
+  source venv/bin/activate
+  uvicorn app.main:app --reload
+
+CALL ANALYZE (EXAMPLE WITH CURL):
+  curl -X POST "http://127.0.0.1:8000/v1/analyze" \
+    -H "Content-Type: application/json" \
+    -d '{"folder_path": "/full/path/to/photo", "theme": "genz"}'
+
+ENDPOINTS:
+  GET  /health       - Is the server up?
+  POST /v1/analyze   - Main feature: analyze folder -> titles
+
+
+================================================================================
+HONEST LIMITATIONS (GOOD TO MENTION IN VIVA)
+================================================================================
+
+  - Titles are template-based, not from a large language model API in current code.
+  - Confidence scores are simplified, not from ranking_engine.py yet.
+  - First request is slow because BLIP downloads/loads at startup.
+  - No README or automated tests in the repo yet.
+  - requirements.txt should be updated when onboarding teammates.
+
+
+================================================================================
+PROJECT STRUCTURE (FILES)
+================================================================================
+
+app/
+  main.py                    - FastAPI app entry, health check, router mount
+  api/
+    routes.py                - POST /v1/analyze endpoint
+  models/
+    response_models.py       - Title, AnalyzeResponse schemas
+  services/
+    media_processor.py       - BLIP captions, video keyframes (OpenCV)
+    title_generator.py       - Theme extraction + aesthetic title templates
+    context_aggregator.py    - Placeholder (not wired to main flow)
+    ranking_engine.py        - Confidence formula (not wired to main flow)
+
+photo/                       - Sample test images
+roses/                       - Sample test images
+requirements.txt             - Python dependencies (partial list)
+.gitignore                   - Ignores venv, __pycache__, etc.
+
+
+================================================================================
+END OF DOCUMENT
+================================================================================
